@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+message: "If you use this work, please cite it as below."
+type: software
+title: "Drone Detection and Tracking on Real Visible and Infrared Video"
+authors:
+  - family-names: Murugan
+    given-names: Mohnish
+    affiliation: "Indian Institute of Technology Madras"
+abstract: "Drone detection and tracking on real visible and infrared video: Faster R-CNN, Kalman tracking, session-level evaluation"
+repository-code: "https://github.com/MohnishM21/drone-detection-tracking"
+license: MIT
+keywords:
+  - computer-vision
+  - drone-detection
+  - faster-rcnn
+  - infrared
+  - kalman-filter
+  - multi-object-tracking
+  - object-detection
+  - pytorch
