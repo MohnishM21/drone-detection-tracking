@@ -1,0 +1,604 @@
+\documentclass[conference]{IEEEtran}
+\usepackage[T1]{fontenc}   % Times with bold and small caps under both pdfLaTeX and XeTeX
+% Build: tectonic paper.tex   (or pdflatex + bibtex on Overleaf; the bibliography is inline)
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath,amssymb}
+\usepackage{siunitx}
+\usepackage[hidelinks]{hyperref}
+\usepackage{url}
+\usepackage{balance}
+\graphicspath{{figures/}}
+\sisetup{group-separator={,},group-minimum-digits=4}
+
+\begin{document}
+
+\title{Random Splits Overstate Drone Detection Accuracy:\\
+Session-Level Evaluation of Detection and Tracking\\
+on Visible and Infrared Video}
+
+\author{\IEEEauthorblockN{Mohnish M}
+\IEEEauthorblockA{Department of Aerospace Engineering\\
+Indian Institute of Technology Madras\\
+Code: \url{https://github.com/MohnishM21/drone-detection-tracking}}}
+
+\maketitle
+
+\begin{abstract}
+Public drone detection datasets are often distributed as short clips cut from
+longer recordings, and splitting such clips at random puts near-duplicates of
+the test data in the training set. We measure this effect on the Halmstad
+multi-sensor drone detection dataset (650 visible and infrared clips of drones,
+birds, airplanes and helicopters). The same Faster R-CNN detector scores 0.940
+mAP50 on a random frame split and 0.571 when whole recording sessions are held
+out, far outside the session result's 95\% bootstrap interval (0.45--0.77).
+Under the session split, a ResNet-50 FPN backbone scores 0.679 mAP50 against
+0.571 for MobileNetV3, at 17 instead of 36 frames per second; its advantage is
+clear on visible frames and distant objects but not on infrared, where the test
+set holds too few sessions per class. We then run a Kalman filter and Hungarian
+assignment tracker on every frame of the 88 test clips, with all thresholds
+tuned on validation clips only. Tracking leaves per-frame F1 unchanged within
+noise, but it cuts clip-level false drone alarms from 15 to 4 of 48 clips
+without a drone (95\% interval for the drop: 9 to 43 points) while still
+flagging all 40 drone clips. An ablation shows that a size-normalised
+association cost, designed for small fast targets, does no better than
+standard IoU matching, because at 30 frames per second the targets rarely move
+more than a fifth of their size between frames. Code, splits and per-clip
+results are public.
+\end{abstract}
+
+\section{Introduction}
+
+Detecting small drones with cameras is hard for two reasons that a single
+accuracy number can hide. The targets are tiny (a median of 14 pixels across in
+the infrared clips used here), and the things that look like them, birds above
+all, are common. A counter-drone system is judged less by its average precision
+on individual frames than by whether it raises an alarm for a drone and stays
+quiet for a bird.
+
+Evaluation adds a third difficulty. Video datasets are usually released as
+short clips, and consecutive clips often come from one recording: the same
+field, sky, tree line and drone flight. If the clips, or worse the frames, are
+split at random, the test set contains near-copies of training data, and the
+measured accuracy says little about a new site or a new day. This kind of
+leakage is a known source of overstated results across applied machine
+learning~\cite{kaufman2012,kapoor2023}, but its size is rarely measured for
+a specific dataset.
+
+This paper makes four contributions, all on the Halmstad
+dataset~\cite{svanstrom2021data}:
+\begin{enumerate}
+\item A session-level split, and a measurement of how much random frame and
+random clip splits inflate test accuracy for the same detector and training
+budget (Section~\ref{sec:leakage}).
+\item Two Faster R-CNN baselines adapted to small targets, reported by sensor,
+distance bin and class with session-level bootstrap intervals, which show how
+much a 45-session test set can and cannot resolve (Section~\ref{sec:detection}).
+\item A tracker evaluated on every frame of every test clip at the full 30
+frames per second, at both the frame and the clip level, and an ablation of
+its association cost (Sections~\ref{sec:tracking} and~\ref{sec:ablation}).
+\item Open-source code, including a parser for the dataset's MATLAB label
+files, which SciPy cannot read.
+\end{enumerate}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{tracking_frame.png}
+\caption{ResNet-50 detector plus tracker on four test clips from recording
+sessions never seen in training: visible and infrared drones (top), a visible
+bird and an infrared helicopter (bottom). Boxes are confirmed tracks labelled
+with their class vote; ``DRONE ALERT'' is shown while a confirmed track
+labelled ``drone'' is in view.}
+\label{fig:teaser}
+\end{figure}
+
+\section{Related work}
+
+\textbf{Datasets.} Svanstr\"om et al.\ recorded the dataset used here at three
+Swedish airports and trained YOLOv2 detectors for each sensor, fusing them with
+an acoustic classifier~\cite{svanstrom2021icpr,svanstrom2021data}. The
+Drone-vs-Bird challenge~\cite{coluccia2021} targets the same confusion between
+drones and birds in visible video, and Anti-UAV~\cite{jiang2023antiuav} provides
+paired RGB and infrared sequences for single-target tracking.
+
+\textbf{Detectors and trackers.} We use Faster R-CNN~\cite{ren2015} with feature
+pyramids~\cite{lin2017fpn}, on MobileNetV3~\cite{howard2019} and on the ResNet-50
+FPN v2 configuration of Li et al.~\cite{li2021benchmarking}, both initialised
+from COCO~\cite{lin2014coco}. The tracker follows SORT~\cite{bewley2016}: a
+Kalman filter~\cite{kalman1960} per target and Hungarian
+assignment~\cite{kuhn1955}, with the association cost changed for tiny targets.
+
+\textbf{Leakage.} Kaufman et al.~\cite{kaufman2012} formalise leakage in data
+mining, and Kapoor and Narayanan~\cite{kapoor2023} document it in hundreds of
+papers across 17 fields. Here the leak is structural: test frames share
+recording sessions with training frames.
+
+\section{Data and splits}
+\label{sec:data}
+
+\subsection{Dataset}
+
+The dataset~\cite{svanstrom2021data} has 650 ten-second clips at 30 frames per
+second: 285 from a visible-light camera (640\,$\times$\,512 pixels) and 365 from
+a thermal camera (320\,$\times$\,256). There are 271 drone, 133 airplane, 130
+bird and 116 helicopter clips, and the dataset assigns each clip a distance bin
+(close, medium or distant) defined from the target's apparent size. Every one
+of the \num{203328} frames is labelled; \num{8981} frames contain more than one
+object, such as a flock of birds or a drone with a bird. Objects are small: the
+median box size $\sqrt{wh}$ is 30 pixels in visible clips (smallest 11) and 14
+pixels in infrared clips (smallest 5).
+
+The labels are MATLAB \texttt{groundTruth} objects. SciPy returns these as an
+undecoded byte stream, so we wrote a parser for MATLAB's MAT5 element format
+that reads each array's class, shape and data. An audit found no frames without
+labels and no boxes outside the image.
+
+\subsection{Session split}
+
+Consecutive clip numbers of one class and sensor usually show the same scene.
+We define a \emph{session} as a maximal run of consecutive clip numbers within
+one sensor and class that share the distance bin and drone type given in the
+dataset's description sheet. This gives 269 sessions. Within each of the eight
+sensor--class groups, sessions are shuffled and assigned to train, validation
+and test until each split holds 70\%, 15\% and 15\% of the clips, which yields
+474, 88 and 88 clips. The 88 test clips form 45 sessions (24 visible, 21
+infrared).
+
+To measure leakage, the same model is also trained on two common shortcuts:
+a \emph{random frame} split, which assigns individual frames at random, and a
+\emph{random clip} split, which assigns whole clips at random. Both use the
+same 70/15/15 proportions.
+
+Frames are extracted every 5th video frame (\num{40955} images). Training uses
+every 10th frame of the training clips (\num{15048} images under the session
+split), since neighbouring frames are nearly identical. Validation uses every
+10th frame of the validation clips and testing every 5th frame of the test
+clips (\num{5566} images).
+
+\section{Method}
+
+\subsection{Detectors}
+
+Both detectors are torchvision Faster R-CNN models with a new five-way box
+classifier (four classes and background). Two changes target small objects.
+Infrared frames are upscaled 2$\times$ to 640\,$\times$\,512, so that a
+14-pixel drone becomes 28 pixels, and visible frames are kept at their native
+size. The smallest anchor is 16 pixels instead of 32 (anchor sizes 16--256 with
+aspect ratios 0.5, 1 and 2), with the number of anchors per location unchanged
+so that the pretrained region proposal head still applies. At most 20
+detections are kept per image.
+
+Training uses SGD with momentum 0.9, weight decay $10^{-4}$, batch size 8 and a
+learning rate of 0.01, with linear warm-up over the first 500 steps followed
+by cosine decay. Mixed precision, gradient clipping at norm 10 and random
+horizontal flips are used. MobileNetV3 trains for 6 epochs and ResNet-50 for 5,
+and the checkpoint with the best validation mAP50 is kept. Each configuration
+is trained once, with seed 0.
+
+\subsection{Detection metrics}
+
+Average precision follows the COCO protocol and was implemented from scratch,
+with unit tests against hand-computed cases: detections are matched greedily
+by score to unmatched ground truth of the same class, precision is made
+monotone, and it is sampled at 101 recall points. We report mAP50 (IoU
+threshold 0.5) and mAP50:95 (mean over thresholds 0.50 to 0.95).
+
+\subsection{Tracker}
+
+Each track is a constant-velocity Kalman filter on the box state
+$(c_x, c_y, w, h, \dot c_x, \dot c_y, \dot w, \dot h)$, in pixels and pixels per
+frame. Standard SORT associates detections to tracks by IoU, which can fail
+for targets a few pixels wide: a 10-pixel drone that moves more than its own
+width between frames does not overlap its predicted box. We therefore use the
+centre distance normalised by the predicted box size,
+\begin{equation}
+d_{ij} = \frac{\lVert \hat{\mathbf c}_i - \mathbf c_j \rVert}
+              {\max(\hat w_i, \hat h_i, 4)},
+\end{equation}
+where $\hat{\mathbf c}_i$, $\hat w_i$, $\hat h_i$ come from track $i$'s
+prediction and $\mathbf c_j$ is the centre of detection $j$. A pair is
+admissible if $d_{ij} \le \tau_d$ or if the boxes overlap with IoU of at least
+0.1, and the assignment minimising total cost is found with the Hungarian
+algorithm. A track is confirmed after $n_\text{hit}$ matched frames, is deleted
+after 15 unmatched frames (0.5\,s), and is reported only while it has been
+unmatched for at most $n_\text{rep}$ frames. Its class is the
+detection-score-weighted vote over every detection assigned to it, so a few
+misclassified frames cannot change it. Reported boxes are the filtered states.
+Section~\ref{sec:ablation} tests whether the normalised cost matters.
+
+\subsection{Video-level protocol}
+\label{sec:protocol}
+
+For the tracking experiments each detector runs on every frame of every
+validation and test clip (no frame subsampling). Two pipelines are compared:
+\begin{itemize}
+\item \emph{Detections only}: detections above a score threshold $\tau_s$.
+\item \emph{With tracking}: confirmed tracks built from detections above a
+minimum score.
+\end{itemize}
+Both are tuned on the 88 validation clips to maximise per-frame F1: $\tau_s$
+over $\{0.3, 0.4, \dots, 0.7\}$, and then the tracker over 90 settings (minimum
+score in the same range, $n_\text{hit} \in \{2,3,5\}$,
+$n_\text{rep} \in \{0,2,5\}$, $\tau_d \in \{1.5, 2.5\}$). The chosen settings are
+then applied once to the test clips.
+
+\emph{Per-frame} scores count a prediction as correct if it has the right class
+and an IoU of at least 0.5 with a ground-truth box, with one-to-one matching in
+each frame; true and false positives and false negatives are summed over all
+frames of all clips. \emph{Per-clip} scores ask two questions. The clip's class
+is the class with the largest score-weighted vote over all detections (or over
+all tracks). The \emph{drone alarm} fires, without tracking, if any frame has a
+drone detection above $\tau_s$, and with tracking, if any confirmed track votes
+``drone''.
+
+\subsection{Uncertainty}
+\label{sec:bootstrap}
+
+Clips from one session are not independent, so we resample whole test sessions
+with replacement (a cluster bootstrap with \num{2000} resamples) and report
+95\% percentile intervals. Within a sensor or distance bin, only that subset's
+sessions are resampled. Differences between models or methods are paired: both
+sides are computed on the same resampled sessions. For frame-level mAP50, the
+detections come from the full test videos at the same every-5th frames as the
+extracted test images; the JPEG re-encoding of those images alone moves the
+point estimates by up to 0.02. The intervals describe which sessions happened
+to be tested, not training randomness, since each model was trained once.
+
+\section{Results}
+
+\subsection{How much the random splits leak}
+\label{sec:leakage}
+
+Table~\ref{tab:leakage} and Fig.~\ref{fig:leakage} compare the three splits
+for MobileNetV3 trained with identical settings. Moving from random frames to
+held-out sessions lowers mAP50 from 0.940 to 0.571, and mAP50:95 from 0.529 to
+0.211. The random clip split, which looks careful because no clip is shared,
+still scores 16 points higher. The random-frame score lies far outside the
+95\% interval of the session-split score (0.45--0.77); the random-clip score
+lies inside it, so with a single test split its 16-point gap is suggestive
+rather than established.
+
+\begin{table}[t]
+\centering
+\caption{Test results of the same MobileNetV3 detector under three splits.}
+\label{tab:leakage}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+& & & & \multicolumn{4}{c}{AP50 by class} \\
+\cmidrule(l){5-8}
+Split & Frames & mAP50 & 50:95 & Air. & Bird & Drone & Heli. \\
+\midrule
+Random frames  & 6,143 & 0.940 & 0.529 & 0.977 & 0.883 & 0.921 & 0.978 \\
+Random clips   & 5,913 & 0.733 & 0.314 & 0.746 & 0.642 & 0.836 & 0.710 \\
+Sessions       & 5,566 & 0.571 & 0.211 & 0.360 & 0.573 & 0.785 & 0.566 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\columnwidth]{leakage.pdf}
+\caption{Test mAP50 of MobileNetV3 under the three splits.}
+\label{fig:leakage}
+\end{figure}
+
+The leak is uneven across classes. Drones lose the least (0.921 to 0.785),
+while airplanes (0.977 to 0.360) and helicopters (0.978 to 0.566) lose the
+most. A plausible reason is that the airplane and helicopter clips come from
+fewer distinct scenes, so a model can score well on them by recognising
+backgrounds, but we have not tested this. Model selection is affected as well:
+under the random frame split the validation mAP50 itself reached 0.93, so
+validation gives no warning of the problem.
+
+\subsection{Detection under the session split}
+\label{sec:detection}
+
+\begin{table}[t]
+\centering
+\caption{Detection on the held-out test sessions (5,566 frames).
+Speed: one 640\,$\times$\,512 frame at a time on an RTX~4060 Laptop GPU,
+excluding video decoding.}
+\label{tab:detection}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+& MobileNetV3 & ResNet-50 \\
+\midrule
+mAP50, all frames            & 0.571 & \textbf{0.679} \\
+mAP50:95                     & 0.211 & \textbf{0.270} \\
+mAP50, visible / infrared    & 0.699 / 0.487 & \textbf{0.795 / 0.619} \\
+mAP50, close                 & \textbf{0.785} & 0.736 \\
+mAP50, medium                & 0.509 & \textbf{0.592} \\
+mAP50, distant               & 0.510 & \textbf{0.704} \\
+Frames/s, fp32 / fp16        & \textbf{36 / 34} & 17 / 20 \\
+Training time (best epoch)   & 30\,min (3 of 6) & 2.4\,h (3 of 5) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.9\textwidth]{map_by_sensor_distance.pdf}
+\caption{Test mAP50 overall, by sensor and by the dataset's distance bins.}
+\label{fig:sensor}
+\end{figure*}
+
+Table~\ref{tab:detection} and Fig.~\ref{fig:sensor} summarise both detectors.
+ResNet-50 is better by 0.11 mAP50 overall and by 0.06 mAP50:95, at roughly half
+the frame rate. Half precision helps ResNet-50 (17 to 20 frames/s) but not
+MobileNetV3. Infrared scores are lower for both models (by 0.18 mAP50 for
+ResNet-50); infrared objects are half the size of visible ones and carry no
+colour.
+
+\begin{table}[t]
+\centering
+\caption{mAP50 with 95\% session-bootstrap intervals, from detections on the
+original video frames. Difference: ResNet-50 minus MobileNetV3, paired.}
+\label{tab:bootstrap}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Subset & Sess. & MobileNetV3 & ResNet-50 & Difference \\
+\midrule
+All      & 45 & 0.57 (0.45, 0.77) & 0.69 (0.61, 0.79) & $+$0.12 ($-$0.03, $+$0.21) \\
+Visible  & 24 & 0.71 (0.53, 0.81) & 0.82 (0.71, 0.88) & $+$0.11 ($+$0.03, $+$0.22) \\
+Infrared & 21 & 0.48 (0.41, 0.79) & 0.62 (0.49, 0.78) & $+$0.15 ($-$0.23, $+$0.21) \\
+Close    & 14 & 0.79 (0.61, 0.85) & 0.72 (0.51, 0.84) & $-$0.07 ($-$0.21, $+$0.05) \\
+Medium   & 18 & 0.51 (0.39, 0.76) & 0.59 (0.46, 0.80) & $+$0.09 ($-$0.07, $+$0.20) \\
+Distant  & 13 & 0.51 (0.42, 0.82) & 0.73 (0.61, 0.90) & $+$0.21 ($+$0.07, $+$0.24) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:bootstrap} shows how far a 45-session test set can resolve these
+comparisons. ResNet-50 is clearly better on visible frames (+0.11, interval
++0.03 to +0.22) and on distant objects (+0.21, +0.07 to +0.24). Overall it is
+ahead in 94\% of resamples, but the 95\% interval just includes zero. The
+infrared intervals are the widest because the infrared test set holds a single
+helicopter session and two airplane sessions: a resample without the helicopter
+session averages over three classes instead of four. Differences between
+distance bins, such as ResNet-50 scoring higher on distant than on medium
+objects, lie within these intervals.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{ap_per_class.pdf}
+\caption{Per-class AP50 on the held-out test sessions.}
+\label{fig:class}
+\end{figure}
+
+By class (Fig.~\ref{fig:class}), drones are the easiest for both models (0.785
+and 0.872 AP50) and airplanes the hardest (0.360 and 0.526); airplanes are
+often a few pixels against cloud. The larger backbone helps every class except
+birds, which stay at 0.57.
+
+\subsection{Tracking}
+\label{sec:tracking}
+
+\begin{table}[t]
+\centering
+\caption{Every frame of the 88 test clips (40 with drones, 48 without).
+D: detections only; T: with tracking.}
+\label{tab:tracking}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+& \multicolumn{2}{c}{MobileNetV3} & \multicolumn{2}{c}{ResNet-50} \\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+& D & T & D & T \\
+\midrule
+Precision, per frame       & 0.724 & 0.707 & 0.758 & 0.766 \\
+Recall, per frame          & 0.668 & 0.674 & 0.736 & 0.738 \\
+F1, per frame              & 0.695 & 0.690 & 0.747 & \textbf{0.752} \\
+Clip class correct         & 77\% & 78\% & \textbf{86\%} & \textbf{86\%} \\
+Drone clips flagged (of 40) & 40 & 40 & 40 & 40 \\
+Other clips flagged (of 48) & \textbf{4} & \textbf{4} & 15 & \textbf{4} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.9\textwidth]{tracking_effect.pdf}
+\caption{ResNet-50 on every frame of the test clips. Left: per-frame F1 by
+sensor. Right: share of clips that raise a drone alarm.}
+\label{fig:tracking}
+\end{figure*}
+
+Table~\ref{tab:tracking} and Fig.~\ref{fig:tracking} show the result.
+Validation picked the same tracker structure for both detectors: two matched
+frames to confirm a track, a gate of $\tau_d = 1.5$ box sizes, and
+$n_\text{rep} = 0$, meaning a track is drawn only on frames where it matched a
+detection. Score thresholds differ: 0.5 for raw MobileNetV3 detections and 0.4
+for its tracker, 0.7 for both with ResNet-50.
+
+\textbf{Per frame, tracking changes little.} ResNet-50's F1 moves from 0.747
+to 0.752 (0.81 to 0.83 on visible clips, 0.69 to 0.69 on infrared), and
+MobileNetV3's from 0.695 to 0.690. The 95\% interval for ResNet-50's change
+is $-$0.016 to +0.029. With $n_\text{rep} = 0$ the tracker cannot
+add boxes on frames without a detection, and confirmation removes the first
+frame of each track, so the frame-level scores have little room to change.
+Coasting still matters: it keeps a track's identity and class vote through
+dropouts of up to half a second.
+
+\textbf{Per clip, tracking removes most false alarms for ResNet-50.} Flagging a
+clip whenever any frame has a drone detection fires on 15 of the 48 clips
+without a drone (10 bird clips, 5 airplane clips). Requiring a confirmed track
+that votes ``drone'' fires on 4 (2 bird, 2 airplane), a drop of 23 points
+with a 95\% interval of 9 to 43 points, and all 40 drone clips are still
+caught. With 40 of 40 flagged, the detection rate lies between 91\% and 100\%
+(Clopper--Pearson 95\% interval, treating clips as independent). The improvement comes from the class vote: a bird or
+airplane labelled ``drone'' in a few scattered frames keeps its correct class
+over the whole track. MobileNetV3 raises the same 4 false alarms
+(3 airplane, 1 bird) with and without tracking, so here tracking gives no
+benefit. Clip classification is unchanged by tracking for ResNet-50 (86\%),
+and on infrared it loses one clip (80\% to 78\%).
+
+\subsection{Does the association cost matter?}
+\label{sec:ablation}
+
+\begin{table}[t]
+\centering
+\caption{Association cost ablation on the test clips: size-normalised centre
+distance against IoU (standard SORT), both tuned on the validation clips over
+the same grid. F1 is per frame; false alarms are clips without a drone that
+are flagged. Intervals: 95\%, session bootstrap.}
+\label{tab:ablation}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+& Dist./size & IoU & Difference \\
+\midrule
+MobileNetV3: F1          & 0.690 & 0.693 & $-$0.003 ($-$0.017, $+$0.015) \\
+MobileNetV3: false alarms & 4/48 & 4/48 & 0 \\
+ResNet-50: F1            & 0.752 & 0.752 & 0.000 ($-$0.006, $+$0.005) \\
+ResNet-50: false alarms   & 4/48 & 8/48 & $-$8 pts ($-$19, $-$2) \\
+Drone clips flagged      & 40/40 & 40/40 & 0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+To test the size-normalised cost, we repeat the whole tracking protocol with
+standard SORT matching (cost $1-\mathrm{IoU}$, pairs below an IoU threshold
+rejected), tuned on the same validation clips over the same grid, with the IoU
+threshold (0.1 or 0.3) in place of $\tau_d$. Table~\ref{tab:ablation} shows
+that per-frame F1 is the same within 0.003 for both detectors, with intervals
+centred on zero.
+
+The ground truth explains why. Over consecutive frames of the test clips that
+contain a single object, the box centre moves a median of 2\% of the box size
+(99th percentile: about 20\%), and only 0.04\% of infrared and 0.14\% of
+visible frame pairs overlap by less than IoU 0.3. The case the cost was
+designed for, a target moving more than its own width between frames, almost
+never occurs at 30 frames per second in this dataset. One plausible reason is
+that the cameras were mounted on a pan/tilt platform that follows the
+target~\cite{svanstrom2021icpr}. The one difference is that with ResNet-50,
+IoU matching raises four more false alarms, all on infrared clips (6 against 2
+of 26). The interval for that difference excludes zero but rests on four clips,
+so we regard the size-normalised cost as harmless here rather than as an
+improvement.
+
+\subsection{Comparison with prior work}
+
+Svanstr\"om et al.~\cite{svanstrom2021icpr} report F1 of 0.76 (infrared) and
+0.78 (visible) for YOLOv2 detectors, averaged over the three distance bins, on
+evaluation clips drawn from the same pool as the training clips and stratified
+by class and distance. Their paper does not state whether evaluation clips
+share recording sessions with training clips, and their metric (F1 at a fixed
+confidence threshold) differs from ours, so the numbers cannot be compared
+directly. Our results suggest that any clip-level split of this dataset should
+be checked for session overlap before its scores are compared.
+
+\section{Limitations}
+
+\begin{itemize}
+\item \textbf{Small test set.} All results come from one dataset recorded at
+a few Swedish sites. The test set has 45 sessions, and Table~\ref{tab:bootstrap}
+shows how wide the resulting intervals are; each infrared class rests on one
+to ten sessions.
+\item \textbf{Intervals cover session sampling only.} Each model was trained
+once, for 5--6 epochs, without a hyperparameter search, so training randomness
+is not in the intervals. The random-split scores of Table~\ref{tab:leakage}
+have no intervals of their own, which would need retraining on several random
+splits. Validation mAP peaked at epoch 3 for both models.
+\item \textbf{Approximate sessions.} Sessions are inferred from clip
+numbering and metadata, not from recording timestamps. Two adjacent sessions
+may share a scene, in which case the session split still leaks a little and our
+numbers are optimistic.
+\item \textbf{No real-time ResNet-50 and no fusion.} ResNet-50 runs below the
+cameras' 30 frames/s at batch size 1; batching, TensorRT and one-stage
+detectors were not tried. Visible and infrared clips are treated separately.
+\end{itemize}
+
+\section{Conclusion}
+
+On the Halmstad dataset, how the data are split matters more than the choice of
+backbone. Random frames add 37 points of mAP50 over held-out sessions, well
+outside the session result's uncertainty, while moving from MobileNetV3 to
+ResNet-50 adds 11 points that a 45-session test set can only partly confirm.
+Under an honest split, the tracker's value showed up at the clip level rather
+than on individual frames: for ResNet-50 it cut false drone alarms by a factor
+of four without missing a drone clip, while the association cost designed for
+tiny fast targets made no difference at 30 frames per second. We recommend that
+results on clip-based video datasets state how sessions were kept apart and
+report intervals over sessions, and that counter-drone systems be evaluated on
+clip-level alarms as well as on frame-level precision.
+
+\balance
+\section*{Code and data availability}
+
+Code, splits, training logs, per-clip results, the ablation and bootstrap
+scripts and all figures are at
+\url{https://github.com/MohnishM21/drone-detection-tracking} under the MIT
+license. The dataset is public domain (CC0) and is downloaded by a script in
+the repository.
+
+\begin{thebibliography}{99}
+\bibitem{svanstrom2021data}
+F.~Svanstr\"om, F.~Alonso-Fernandez, and C.~Englund, ``A dataset for
+multi-sensor drone detection,'' \emph{Data in Brief}, vol.~39, p.~107521, 2021.
+
+\bibitem{svanstrom2021icpr}
+F.~Svanstr\"om, C.~Englund, and F.~Alonso-Fernandez, ``Real-time drone
+detection and tracking with visible, thermal and acoustic sensors,'' in
+\emph{Proc. 25th Int. Conf. Pattern Recognition (ICPR)}, 2021, pp.~7265--7272.
+
+\bibitem{coluccia2021}
+A.~Coluccia \emph{et al.}, ``Drone vs. bird detection: Deep learning algorithms
+and results from a grand challenge,'' \emph{Sensors}, vol.~21, no.~8, p.~2824,
+2021.
+
+\bibitem{jiang2023antiuav}
+N.~Jiang \emph{et al.}, ``Anti-UAV: A large-scale benchmark for vision-based
+UAV tracking,'' \emph{IEEE Trans. Multimedia}, vol.~25, pp.~486--500, 2023.
+
+\bibitem{ren2015}
+S.~Ren, K.~He, R.~Girshick, and J.~Sun, ``Faster R-CNN: Towards real-time
+object detection with region proposal networks,'' in \emph{Advances in Neural
+Information Processing Systems (NeurIPS)}, 2015.
+
+\bibitem{lin2017fpn}
+T.-Y. Lin, P.~Doll\'ar, R.~Girshick, K.~He, B.~Hariharan, and S.~Belongie,
+``Feature pyramid networks for object detection,'' in \emph{Proc. IEEE Conf.
+Computer Vision and Pattern Recognition (CVPR)}, 2017.
+
+\bibitem{howard2019}
+A.~Howard \emph{et al.}, ``Searching for MobileNetV3,'' in \emph{Proc. IEEE/CVF
+Int. Conf. Computer Vision (ICCV)}, 2019.
+
+\bibitem{li2021benchmarking}
+Y.~Li, S.~Xie, X.~Chen, P.~Doll\'ar, K.~He, and R.~Girshick, ``Benchmarking
+detection transfer learning with vision transformers,'' arXiv:2111.11429, 2021.
+
+\bibitem{lin2014coco}
+T.-Y. Lin \emph{et al.}, ``Microsoft COCO: Common objects in context,'' in
+\emph{Proc. European Conf. Computer Vision (ECCV)}, 2014.
+
+\bibitem{bewley2016}
+A.~Bewley, Z.~Ge, L.~Ott, F.~Ramos, and B.~Upcroft, ``Simple online and
+realtime tracking,'' in \emph{Proc. IEEE Int. Conf. Image Processing (ICIP)},
+2016.
+
+\bibitem{kalman1960}
+R.~E. Kalman, ``A new approach to linear filtering and prediction problems,''
+\emph{J. Basic Engineering}, vol.~82, no.~1, pp.~35--45, 1960.
+
+\bibitem{kuhn1955}
+H.~W. Kuhn, ``The Hungarian method for the assignment problem,'' \emph{Naval
+Research Logistics Quarterly}, vol.~2, no.~1--2, pp.~83--97, 1955.
+
+\bibitem{kaufman2012}
+S.~Kaufman, S.~Rosset, C.~Perlich, and O.~Stitelman, ``Leakage in data mining:
+Formulation, detection, and avoidance,'' \emph{ACM Trans. Knowledge Discovery
+from Data}, vol.~6, no.~4, 2012.
+
+\bibitem{kapoor2023}
+S.~Kapoor and A.~Narayanan, ``Leakage and the reproducibility crisis in
+machine-learning-based science,'' \emph{Patterns}, vol.~4, no.~9, p.~100804,
+2023.
+\end{thebibliography}
+
+\end{document}

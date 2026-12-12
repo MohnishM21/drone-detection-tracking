@@ -1,0 +1,218 @@
+{
+ "mobilenet": {
+  "distance": {
+   "tuned_on_validation": {
+    "min_score": 0.4,
+    "max_distance": 1.5,
+    "min_iou": 0.1,
+    "association": "distance",
+    "min_hits": 2,
+    "max_age": 15,
+    "report_age": 0,
+    "q_pos": 1.0,
+    "q_vel": 0.5,
+    "r_meas": 4.0
+   },
+   "validation_f1": 0.6268292269343598,
+   "test": {
+    "visible": {
+     "clips": 39,
+     "precision": 0.7689907970675401,
+     "recall": 0.7663013911556695,
+     "f1": 0.7676437385651447,
+     "clip_accuracy": 0.8974358974358975,
+     "drone_clips_flagged": 17,
+     "drone_clips": 17,
+     "other_clips_flagged": 1,
+     "other_clips": 22,
+     "tracks_per_clip": 4.589743589743589
+    },
+    "infrared": {
+     "clips": 49,
+     "precision": 0.655315232397607,
+     "recall": 0.6017870079690896,
+     "f1": 0.627411487018096,
+     "clip_accuracy": 0.6938775510204082,
+     "drone_clips_flagged": 23,
+     "drone_clips": 23,
+     "other_clips_flagged": 3,
+     "other_clips": 26,
+     "tracks_per_clip": 2.9591836734693877
+    },
+    "all": {
+     "clips": 88,
+     "precision": 0.707309242678272,
+     "recall": 0.673711392749142,
+     "f1": 0.690101628845886,
+     "clip_accuracy": 0.7840909090909091,
+     "drone_clips_flagged": 40,
+     "drone_clips": 40,
+     "other_clips_flagged": 4,
+     "other_clips": 48,
+     "tracks_per_clip": 3.6818181818181817
+    }
+   }
+  },
+  "iou": {
+   "tuned_on_validation": {
+    "min_score": 0.7,
+    "max_distance": 2.0,
+    "min_iou": 0.3,
+    "association": "iou",
+    "min_hits": 2,
+    "max_age": 15,
+    "report_age": 5,
+    "q_pos": 1.0,
+    "q_vel": 0.5,
+    "r_meas": 4.0
+   },
+   "validation_f1": 0.6269319659107323,
+   "test": {
+    "visible": {
+     "clips": 39,
+     "precision": 0.8064184852374839,
+     "recall": 0.7323385404523199,
+     "f1": 0.7675953079178885,
+     "clip_accuracy": 0.8461538461538461,
+     "drone_clips_flagged": 17,
+     "drone_clips": 17,
+     "other_clips_flagged": 1,
+     "other_clips": 22,
+     "tracks_per_clip": 2.282051282051282
+    },
+    "infrared": {
+     "clips": 49,
+     "precision": 0.6874955770999929,
+     "recall": 0.5865129195846414,
+     "f1": 0.633002117608731,
+     "clip_accuracy": 0.6938775510204082,
+     "drone_clips_flagged": 23,
+     "drone_clips": 23,
+     "other_clips_flagged": 3,
+     "other_clips": 26,
+     "tracks_per_clip": 2.2244897959183674
+    },
+    "all": {
+     "clips": 88,
+     "precision": 0.7413232104121475,
+     "recall": 0.6502667255614828,
+     "f1": 0.6928158995058555,
+     "clip_accuracy": 0.7613636363636364,
+     "drone_clips_flagged": 40,
+     "drone_clips": 40,
+     "other_clips_flagged": 4,
+     "other_clips": 48,
+     "tracks_per_clip": 2.25
+    }
+   }
+  }
+ },
+ "resnet50": {
+  "distance": {
+   "tuned_on_validation": {
+    "min_score": 0.7,
+    "max_distance": 1.5,
+    "min_iou": 0.1,
+    "association": "distance",
+    "min_hits": 2,
+    "max_age": 15,
+    "report_age": 0,
+    "q_pos": 1.0,
+    "q_vel": 0.5,
+    "r_meas": 4.0
+   },
+   "validation_f1": 0.609893016192605,
+   "test": {
+    "visible": {
+     "clips": 39,
+     "precision": 0.8383981154299176,
+     "recall": 0.8297971555141058,
+     "f1": 0.8340754628544644,
+     "clip_accuracy": 0.9743589743589743,
+     "drone_clips_flagged": 17,
+     "drone_clips": 17,
+     "other_clips_flagged": 2,
+     "other_clips": 22,
+     "tracks_per_clip": 2.7948717948717947
+    },
+    "infrared": {
+     "clips": 49,
+     "precision": 0.7074951953875721,
+     "recall": 0.6667471625211302,
+     "f1": 0.686517063467396,
+     "clip_accuracy": 0.7755102040816326,
+     "drone_clips_flagged": 23,
+     "drone_clips": 23,
+     "other_clips_flagged": 2,
+     "other_clips": 26,
+     "tracks_per_clip": 2.0408163265306123
+    },
+    "all": {
+     "clips": 88,
+     "precision": 0.7663079908273064,
+     "recall": 0.7380313275118073,
+     "f1": 0.7519039047355305,
+     "clip_accuracy": 0.8636363636363636,
+     "drone_clips_flagged": 40,
+     "drone_clips": 40,
+     "other_clips_flagged": 4,
+     "other_clips": 48,
+     "tracks_per_clip": 2.375
+    }
+   }
+  },
+  "iou": {
+   "tuned_on_validation": {
+    "min_score": 0.7,
+    "max_distance": 2.0,
+    "min_iou": 0.3,
+    "association": "iou",
+    "min_hits": 3,
+    "max_age": 15,
+    "report_age": 2,
+    "q_pos": 1.0,
+    "q_vel": 0.5,
+    "r_meas": 4.0
+   },
+   "validation_f1": 0.6108082956660463,
+   "test": {
+    "visible": {
+     "clips": 39,
+     "precision": 0.8227335269836417,
+     "recall": 0.8364809201834149,
+     "f1": 0.8295502716867701,
+     "clip_accuracy": 0.9743589743589743,
+     "drone_clips_flagged": 17,
+     "drone_clips": 17,
+     "other_clips_flagged": 2,
+     "other_clips": 22,
+     "tracks_per_clip": 2.5128205128205128
+    },
+    "infrared": {
+     "clips": 49,
+     "precision": 0.700198461920119,
+     "recall": 0.6815986476696451,
+     "f1": 0.6907733724914341,
+     "clip_accuracy": 0.7755102040816326,
+     "drone_clips_flagged": 23,
+     "drone_clips": 23,
+     "other_clips_flagged": 6,
+     "other_clips": 26,
+     "tracks_per_clip": 1.8775510204081634
+    },
+    "all": {
+     "clips": 88,
+     "precision": 0.7550845716633569,
+     "recall": 0.74931194998471,
+     "f1": 0.752187185565428,
+     "clip_accuracy": 0.8636363636363636,
+     "drone_clips_flagged": 40,
+     "drone_clips": 40,
+     "other_clips_flagged": 8,
+     "other_clips": 48,
+     "tracks_per_clip": 2.159090909090909
+    }
+   }
+  }
+ }
+}
